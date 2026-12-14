@@ -20,6 +20,20 @@ The `devops_server_setup` repository installs both.
 Traffic goes from Traefik to nginx and then to Vault.
 Vault does not use TLS. Traefik ends TLS.
 
+The diagram shows the path of a request and the path of the logs on a server.
+
+```mermaid
+flowchart LR
+    client([Client]) -->|HTTP, entrypoint web| traefik[Traefik]
+    traefik -.->|redirect-to-https| client
+    client -->|HTTPS, entrypoint websecure| traefik
+    traefik -->|network frontend| nginx["nginx :8080"]
+    nginx -->|"proxy_pass http://vault:8200"| vault["vault :8200"]
+    vault -->|"vault.log, audit.log"| logs[(".docker/data/logs")]
+    logs --> promtail[promtail]
+    promtail -->|PROMTAIL_CLIENT_URL| loki[Loki]
+```
+
 ## Compose files
 
 - `docker-compose.yml` is for local development.
@@ -75,6 +89,16 @@ docker compose -f docker-compose.server.yml up -d
 To update, change `VAULT_VERSION`, then run `docker compose -f docker-compose.server.yml pull`
 and `docker compose -f docker-compose.server.yml up -d`.
 
+The diagram shows the update steps.
+
+```mermaid
+flowchart LR
+    A[Change VAULT_VERSION] --> B[docker compose pull]
+    B --> C[docker compose up -d]
+    C --> D[Vault starts sealed]
+    D --> E[Unseal Vault]
+```
+
 ## Initialize and unseal
 
 Vault starts sealed.
@@ -83,6 +107,20 @@ Store the unseal keys and the root token in the password manager.
 Do not store them in this repository.
 
 After each reboot of the server, unseal Vault again with the unseal keys.
+
+The diagram shows when you initialize and unseal Vault.
+
+```mermaid
+flowchart TD
+    start[Vault container starts] --> sealed[Vault is sealed]
+    sealed --> init{First start?}
+    init -->|Yes| op["vault operator init"]
+    op --> store[Store keys and root token in the password manager]
+    store --> unseal[Unseal with the unseal keys]
+    init -->|No| unseal
+    unseal --> ready[Vault is ready]
+    ready -->|Server reboots| start
+```
 
 ## Audit log
 
